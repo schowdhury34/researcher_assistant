@@ -1,5 +1,10 @@
 # Cognivia
 
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](#installation)
+[![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-1C3C3C?style=flat-square&logo=langchain&logoColor=white)](#architecture)
+[![Framework](https://img.shields.io/badge/Framework-ReAct%20Multi--Agent-1F4E79?style=flat-square)](#about-cognivia)
+[![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](#usage)
+
 **Your Personal Research Assistant**
 
 Cognivia is an intelligent multi-agent research assistant that leverages the ReAct (Reasoning + Acting) framework to provide comprehensive research capabilities. Built with LangGraph orchestration, Cognivia decomposes complex research queries into actionable tasks, routes them to specialized agents, and synthesizes comprehensive responses.
@@ -14,7 +19,8 @@ Cognivia is an intelligent multi-agent research assistant that leverages the ReA
 - [Usage](#usage)
 - [Example Queries](#example-queries)
 - [Project Structure](#project-structure)
-- [License](#license)
+- [Contributors](#contributors)
+- [Acknowledgments](#acknowledgments)
 
 ## About Cognivia
 
@@ -200,7 +206,7 @@ Each prompt is carefully engineered to:
 1. **Clone the Repository**
 
    ```bash
-   git clone <repository-url>
+   git clone https://github.com/schowdhury34/researcher_assistant.git
    cd researcher_assistant
    ```
 
@@ -210,15 +216,19 @@ Each prompt is carefully engineered to:
    poetry install
    ```
 
-   Or using pip:
+   Or using pip (editable install from `pyproject.toml`):
 
    ```bash
-   pip install -r requirements.txt
+   pip install -e .
    ```
 
 3. **Set Up Environment Variables**
 
-   Create a `.env` file in the root directory:
+   Copy `.env.example` to `.env` in the root directory and add your API keys:
+
+   ```bash
+   cp .env.example .env
+   ```
 
    ```env
    OPENAI_API_KEY=your_openai_api_key_here
@@ -315,11 +325,12 @@ Cognivia can handle a wide variety of research queries. Here are some examples:
 
 ## Project Structure
 
-```
+```text
 researcher_assistant/
 ├── README.md
 ├── pyproject.toml
 ├── .env.example
+├── .gitignore
 │
 ├── src/
 │   └── research_assistant/
@@ -352,7 +363,16 @@ researcher_assistant/
 │       │
 │       └── ui/                  # Frontend
 │           └── streamlit_app.py # Streamlit application
+│
+├── scripts/                     # Test runner & orchestration check scripts
+└── tests/                       # Unit, integration, and end-to-end tests
 ```
+
+## Contributors
+
+- [Samrat Chowdhury](https://github.com/schowdhury34) — Planner, Researcher, Coder, and Reporter agent implementations
+- [Anmol Mittal](https://github.com/anmolmittal5) — Architecture, LangGraph orchestration, and Streamlit UI
+- [Nisha Chowdhury](https://github.com/nishachowdhury26), [Antik Patel](https://github.com/Antikpatel), and [Naman](https://github.com/namaniitj) — Team collaborators
 
 ## Acknowledgments
 
