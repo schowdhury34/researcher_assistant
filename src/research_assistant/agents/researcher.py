@@ -15,7 +15,11 @@ class ResearchAgent(BaseReActAgent):
         if llm is None:
             llm = ChatOpenAI(model="gpt-4o", temperature=0)
         
-        tools: List = [get_tavily_tool()]
+        tools: List = []
+        try:
+            tools = [get_tavily_tool()]
+        except ValueError:
+            tools = []
         
         super().__init__(
             llm=llm,

@@ -224,7 +224,7 @@ Each prompt is carefully engineered to:
 
 3. **Set Up Environment Variables**
 
-   Copy `.env.example` to `.env` in the root directory and add your API keys:
+   Copy `.env.example` to `.env` in the root directory and configure at least one LLM provider key (`OPENAI_API_KEY`, `GEMINI_API_KEY`, or `GROQ_API_KEY`) plus `TAVILY_API_KEY` for live web search:
 
    ```bash
    cp .env.example .env
@@ -232,6 +232,9 @@ Each prompt is carefully engineered to:
 
    ```env
    OPENAI_API_KEY=your_openai_api_key_here
+   # Or use Gemini / Groq via OpenAI-compatible APIs:
+   # GEMINI_API_KEY=your_gemini_api_key_here
+   # GROQ_API_KEY=your_groq_api_key_here
    TAVILY_API_KEY=your_tavily_api_key_here
    ```
 
@@ -335,6 +338,7 @@ researcher_assistant/
 ├── src/
 │   └── research_assistant/
 │       ├── __init__.py
+│       ├── llm.py               # Multi-provider LLM factory (OpenAI, Gemini, Groq)
 │       │
 │       ├── agents/              # Agent implementations
 │       │   ├── __init__.py

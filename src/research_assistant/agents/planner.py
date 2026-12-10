@@ -145,15 +145,17 @@ Provide your routing decision with clear reasoning based on the state variables.
             else:
                 formatted_prompt = f"""{routing_prompt}
 
-{self.parser.get_format_instructions()}
-
-Respond in the following JSON format:
 {self.parser.get_format_instructions()}"""
                 
                 response = self.parser_llm.invoke(formatted_prompt)
                 decision = self.parser.parse(response.content)
             
-            return decision
+            return self._enforce_state_guards(
+                decision,
+                research_results=research_results,
+                coder_results=coder_results,
+                reporter_results=reporter_results,
+            )
         except Exception as e:
             return self._fallback_routing(
                 user_question, 
@@ -163,6 +165,40 @@ Respond in the following JSON format:
                 coder_results=coder_results,
                 reporter_results=reporter_results
             )
+
+    def _enforce_state_guards(
+        self,
+        decision: RoutingDecision,
+        research_results: Dict[str, Any] = None,
+        coder_results: Dict[str, Any] = None,
+        reporter_results: Dict[str, Any] = None,
+    ) -> RoutingDecision:
+        """Prevent infinite loops by ensuring completed agents are not re-invoked."""
+        if reporter_results is not None:
+            return RoutingDecision(
+                next_agent="finish",
+                reasoning="Reporter has already completed; finishing workflow.",
+                task_description=None,
+                is_complete=True,
+            )
+
+        if decision.next_agent == "researcher" and research_results is not None:
+            return RoutingDecision(
+                next_agent="reporter",
+                reasoning="Research has already completed; advancing to reporter to avoid a loop.",
+                task_description="Synthesize gathered findings into a final answer",
+                is_complete=False,
+            )
+
+        if decision.next_agent == "coder" and coder_results is not None:
+            return RoutingDecision(
+                next_agent="reporter",
+                reasoning="Code execution has already completed; advancing to reporter to avoid a loop.",
+                task_description="Synthesize gathered findings and code results into a final answer",
+                is_complete=False,
+            )
+
+        return decision
 
     def _format_state_variables(
         self,
@@ -354,6 +390,21 @@ Respond in the following JSON format:
                 is_complete=False
             )
         
+        if has_coder and not has_reporter:
+            if needs_research and not has_research:
+                return RoutingDecision(
+                    next_agent="researcher",
+                    reasoning=f"Error in structured output: {error}. Code execution is complete (coder_results exists), but research is still needed.",
+                    task_description=user_question,
+                    is_complete=False
+                )
+            return RoutingDecision(
+                next_agent="reporter",
+                reasoning=f"Error in structured output: {error}. Code execution is complete (coder_results exists); routing to reporter.",
+                task_description="Synthesize code execution results into final answer",
+                is_complete=False
+            )
+
         if not has_research and needs_research:
             return RoutingDecision(
                 next_agent="researcher",

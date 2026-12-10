@@ -108,6 +108,11 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+markers = [
+    "unit: Unit tests for individual components",
+    "integration: Integration tests across agents and workflow",
+    "e2e: End-to-end workflow tests",
+]
 addopts = [
     "--strict-markers",
     "--cov=research_assistant",
@@ -115,6 +120,7 @@ addopts = [
     "--cov-report=html",
 ]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["src/research_assistant"]

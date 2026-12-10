@@ -149,16 +149,7 @@ class TestRoutingLogic:
         with patch.object(agent, 'structured_llm') as mock_structured:
             mock_structured.invoke.return_value = coder_decision
             
-            # Empty string defaults to researcher in decide_next_step
-            empty_decision = RoutingDecision(
-                next_agent="researcher",
-                reasoning="Default",
-                task_description="Analyze",
-                is_complete=False
-            )
-            mock_structured.invoke.side_effect = [empty_decision, coder_decision, coder_decision]
-            
-            # Empty string will default to researcher
+            # Empty string returns early with researcher default without calling structured_llm
             result1 = agent.should_route_to_research("")
             assert result1 is True  # Empty defaults to researcher
             

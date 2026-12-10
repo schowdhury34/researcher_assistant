@@ -11,6 +11,8 @@ class AgentState(TypedDict, total=False):
     messages: List[BaseMessage]
     tasks: List[str]
     current_task: Optional[str]
+    next_agent: Optional[str]
+    is_complete: bool
     research_results: Optional[Dict[str, Any]]
     coder_results: Optional[Dict[str, Any]]
     planner_results: Optional[Dict[str, Any]]

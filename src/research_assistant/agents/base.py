@@ -27,12 +27,16 @@ class BaseReActAgent:
         self.tool_map = {tool.name: tool for tool in self.tools} if self.tools else {}
 
     def _execute_tool(self, tool_name: str, tool_input: Any) -> str:
-        """Execute a tool and return formatted result."""
-        if tool_name not in self.tool_map:
+        """Execute a tool and return formatted result (case-insensitive tool lookup)."""
+        cleaned_name = tool_name.strip().strip("`\"'")
+        tool = self.tool_map.get(cleaned_name)
+        if tool is None:
+            lower_map = {name.lower(): t for name, t in self.tool_map.items()}
+            tool = lower_map.get(cleaned_name.lower())
+        if tool is None:
             return f"Tool {tool_name} not found. Available tools: {list(self.tool_map.keys())}"
         
         try:
-            tool = self.tool_map[tool_name]
             if isinstance(tool_input, str):
                 result = tool.invoke(tool_input)
             else:
@@ -52,7 +56,16 @@ class BaseReActAgent:
         context = context or {}
         
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        formatted_system_prompt = self.system_prompt.replace("{time}", current_time) if "{time}" in self.system_prompt else self.system_prompt
+        formatted_system_prompt = self.system_prompt
+        placeholders = {
+            "{time}": current_time,
+            "{task}": task,
+            "{previous_findings}": str(context.get("previous_findings", "None")),
+            "{previous_code}": str(context.get("previous_code", "None")),
+        }
+        for key, value in placeholders.items():
+            if key in formatted_system_prompt:
+                formatted_system_prompt = formatted_system_prompt.replace(key, value)
         
         tool_descriptions = ""
         if self.tools:
@@ -96,7 +109,10 @@ After each action, you'll receive an Observation. Continue until you have the an
             
             # Check for finish
             if action and action.lower() == "finish":
-                final_answer = thought or response_text
+                if action_input and (not thought or len(action_input) > len(thought)):
+                    final_answer = action_input
+                else:
+                    final_answer = thought or action_input or response_text
                 return {
                     "result": final_answer,
                     "traces": all_traces,
@@ -113,30 +129,60 @@ After each action, you'll receive an Observation. Continue until you have the an
             "final_act": "max_iterations",
         }
     
+    @staticmethod
+    def _strip_code_fences(text: str) -> str:
+        """Remove surrounding Markdown code fences (e.g. ```python ... ```)."""
+        stripped = text.strip()
+        if stripped.startswith("```"):
+            lines = stripped.splitlines()
+            if len(lines) >= 2 and lines[-1].strip() == "```":
+                return "\n".join(lines[1:-1]).strip()
+            if len(lines) >= 2:
+                return "\n".join(lines[1:]).strip()
+        return stripped
+
     def _parse_response(self, response: str) -> tuple[str, str, str]:
-        """Parse LLM response into thought, action, and action_input."""
-        thought = ""
+        """Parse LLM response into thought, action, and action_input (supporting multi-line inputs)."""
+        thought_lines: List[str] = []
         action = ""
-        action_input = ""
-        
-        lines = response.split("\n")
-        for line in lines:
-            line_lower = line.lower().strip()
+        action_input_lines: List[str] = []
+        section: Optional[str] = None
+
+        for line in response.splitlines():
+            line_stripped = line.strip()
+            line_lower = line_stripped.lower()
+
+            # Stop before any hallucinated Observation section
+            if line_lower.startswith("observation:"):
+                break
+
             if line_lower.startswith("thought:"):
-                thought = line.split(":", 1)[1].strip() if ":" in line else ""
-            elif line_lower.startswith("action:"):
-                action_part = line.split(":", 1)[1].strip() if ":" in line else ""
-                # Try to split action and input
+                section = "thought"
+                content = line.split(":", 1)[1].strip()
+                if content:
+                    thought_lines.append(content)
+            elif line_lower.startswith("action input:") or line_lower.startswith("act input:"):
+                section = "action_input"
+                content = line.split(":", 1)[1].strip()
+                if content:
+                    action_input_lines.append(content)
+            elif line_lower.startswith("action:") or line_lower.startswith("act:"):
+                section = "action"
+                action_part = line.split(":", 1)[1].strip()
                 if " " in action_part:
                     parts = action_part.split(" ", 1)
                     action = parts[0].strip()
-                    action_input = parts[1].strip() if len(parts) > 1 else ""
+                    inline_input = parts[1].strip()
+                    if inline_input:
+                        action_input_lines.append(inline_input)
                 else:
                     action = action_part
-            elif line_lower.startswith("action input:"):
-                action_input = line.split(":", 1)[1].strip() if ":" in line else ""
-            elif thought and not action:
-                thought += " " + line.strip()
-        
-        return thought.strip(), action.strip(), action_input.strip()
+            elif section == "thought" and line_stripped:
+                thought_lines.append(line_stripped)
+            elif section == "action_input":
+                action_input_lines.append(line)
+
+        thought = " ".join(thought_lines).strip()
+        action_input = self._strip_code_fences("\n".join(action_input_lines))
+        return thought, action.strip(), action_input
 

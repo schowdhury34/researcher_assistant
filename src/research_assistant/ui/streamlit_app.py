@@ -1,8 +1,8 @@
 """Streamlit UI for Research Assistant with real-time streaming."""
 
+import html
 import os
 import sys
-import time
 import uuid
 from pathlib import Path
 from typing import Dict, Any, List
@@ -13,6 +13,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from research_assistant.graph import create_workflow
 from research_assistant.graph.state import AgentState
+from research_assistant.llm import (
+    PROVIDER_MODELS,
+    available_providers,
+    create_llm,
+)
 from langchain_core.messages import HumanMessage
 
 load_dotenv()
@@ -71,23 +76,25 @@ def get_agent_badge(agent_name: str) -> str:
 
 
 def format_trace(trace: Dict[str, Any], agent_name: str = "") -> str:
-    """Format a ReAct trace for display - no truncation for observations."""
-    html = f'<div class="trace-container">'
+    """Format a ReAct trace for display - safely escaped HTML."""
+    parts = ['<div class="trace-container">']
     if agent_name:
-        html += get_agent_badge(agent_name)
-    
+        parts.append(get_agent_badge(agent_name))
+
     if trace.get("thought"):
-        html += f'<div class="thought-text"><strong>💭 Thought:</strong> {trace["thought"]}</div>'
-    
+        thought_safe = html.escape(str(trace["thought"]))
+        parts.append(f'<div class="thought-text"><strong>💭 Thought:</strong> {thought_safe}</div>')
+
     if trace.get("act"):
-        html += f'<div class="act-text"><strong>⚡ Act:</strong> {trace["act"]}</div>'
-    
+        act_safe = html.escape(str(trace["act"]))
+        parts.append(f'<div class="act-text"><strong>⚡ Act:</strong> {act_safe}</div>')
+
     if trace.get("observation"):
-        obs = str(trace["observation"])
-        html += f'<div class="observation-text"><strong>👁️ Observation:</strong> {obs}</div>'
-    
-    html += '</div>'
-    return html
+        obs_safe = html.escape(str(trace["observation"]))
+        parts.append(f'<div class="observation-text"><strong>👁️ Observation:</strong> {obs_safe}</div>')
+
+    parts.append('</div>')
+    return "".join(parts)
 
 
 def display_logs(logs_container, traces: List[Dict[str, Any]], state: Dict[str, Any] = None, current_agent: str = ""):
@@ -144,12 +151,18 @@ def display_logs(logs_container, traces: List[Dict[str, Any]], state: Dict[str, 
             st.info("No Research or Coder agent traces yet.")
 
 
-def run_workflow_streaming(goal: str, chat_container, logs_container):
-    """Run workflow with streaming updates."""
+def run_workflow_streaming(
+    goal: str,
+    chat_container,
+    logs_container,
+    provider: str = "openai",
+    model: str = "gpt-4o",
+):
+    """Run workflow and render traces and final answer."""
     try:
-        # Initialize workflow
-        workflow = create_workflow()
-        
+        llm = create_llm(provider=provider, model=model, temperature=0.0)
+        workflow = create_workflow(llm=llm)
+
         initial_state: AgentState = {
             "goal": goal,
             "messages": [HumanMessage(content=goal)],
@@ -163,31 +176,23 @@ def run_workflow_streaming(goal: str, chat_container, logs_container):
             "results": [],
             "traces": [],
         }
-        
+
         ai_placeholder = chat_container.empty()
-        
-        all_traces = []
-        
+
         with ai_placeholder.chat_message("assistant"):
             response_placeholder = st.empty()
-            response_text = "🤔 Processing your request..."
-            response_placeholder.markdown(response_text)
+            response_placeholder.markdown("🤔 Processing your request...")
 
         thread_id = str(uuid.uuid4())
         config = {"configurable": {"thread_id": thread_id}}
-        
+
         try:
-            final_state = workflow.invoke(initial_state, config, debug_mode=True)
-            
+            final_state = workflow.invoke(initial_state, config)
+
             if not final_state:
                 raise ValueError("Workflow returned empty state")
-            
+
             all_traces = final_state.get("traces", [])
-            
-            for i in range(len(all_traces)):
-                display_logs(logs_container, all_traces[:i+1], final_state)
-                time.sleep(0.2)
-            
             display_logs(logs_container, all_traces, final_state)
             
             reporter_results = final_state.get("reporter_results")
@@ -265,16 +270,27 @@ def main():
     
     with st.sidebar:
         st.header("⚙️ Settings")
-        
+
+        configured_providers = available_providers() or ["openai"]
+        provider = st.selectbox(
+            "LLM Provider",
+            configured_providers,
+            index=0,
+        )
         model = st.selectbox(
             "Model",
-            ["gpt-4o", "gpt-4.1", "gpt-4.1-nano"],
+            PROVIDER_MODELS[provider],
             index=0,
-            disabled=True
         )
-        
+
+        if not os.getenv("TAVILY_API_KEY"):
+            st.warning(
+                "TAVILY_API_KEY is not set. Web research is disabled, "
+                "but Python REPL and reasoning tasks still work."
+            )
+
         st.markdown("---")
-        
+
         if st.button("🗑️ Clear Chat", use_container_width=True):
             st.session_state.messages = []
             st.session_state.traces = []
@@ -311,7 +327,9 @@ def main():
             result = run_workflow_streaming(
                 user_input,
                 chat_container,
-                logs_container
+                logs_container,
+                provider=provider,
+                model=model,
             )
             
             if result:
@@ -370,13 +388,13 @@ def main():
 
 
 if __name__ == "__main__":
-    required_vars = ["OPENAI_API_KEY"]
-    missing_vars = [var for var in required_vars if not os.getenv(var)]
-    
-    if missing_vars:
-        st.error(f"❌ Missing required environment variables: {', '.join(missing_vars)}")
-        st.info("Please set these in your `.env` file. See `env.example` for reference.")
+    if not available_providers():
+        st.error(
+            "❌ Missing LLM API key. Set at least one of: "
+            "OPENAI_API_KEY, GEMINI_API_KEY, or GROQ_API_KEY."
+        )
+        st.info("Please configure your `.env` file. See `.env.example` for reference.")
         st.stop()
-    
+
     main()
 

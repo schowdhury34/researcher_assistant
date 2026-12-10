@@ -27,3 +27,8 @@ poetry.lock
 
 # Logs
 *.log
+
+# Coverage & test caches
+htmlcov/
+.coverage
+.pytest_cache/

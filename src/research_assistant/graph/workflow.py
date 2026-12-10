@@ -5,7 +5,7 @@ from typing import Dict, Any, Literal
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 from langchain_openai import ChatOpenAI
-from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.messages import BaseMessage, HumanMessage, AIMessage
 from research_assistant.graph.state import AgentState
 from research_assistant.agents.planner import PlannerAgent, RoutingDecision
 from research_assistant.agents.researcher import ResearchAgent
@@ -14,11 +14,16 @@ from research_assistant.agents.reporter import ReporterAgent
 
 
 def sanitize_state(state_update: Dict[str, Any]) -> Dict[str, Any]:
-    """Ensure all state values are JSON-serializable."""
+    """Ensure state values are JSON-serializable while preserving LangChain BaseMessage objects."""
     sanitized = {}
     for key, value in state_update.items():
         if value is None:
             sanitized[key] = None
+        elif key == "messages" and isinstance(value, list):
+            sanitized[key] = [
+                msg if isinstance(msg, BaseMessage) else AIMessage(content=str(msg))
+                for msg in value
+            ]
         elif isinstance(value, (str, int, float, bool)):
             sanitized[key] = value
         elif isinstance(value, (list, dict)):
@@ -154,10 +159,7 @@ def research_node(state: AgentState) -> Dict[str, Any]:
     updated_messages = list(state.get("messages", []))
     updated_messages.append(research_message)
     
-    traces_with_agent = []
-    for trace in result.get("traces", []):
-        trace["agent"] = "research"
-        traces_with_agent.append(trace)
+    traces_with_agent = [{**trace, "agent": "research"} for trace in result.get("traces", [])]
     
     return sanitize_state({
         "research_results": result,
@@ -191,10 +193,7 @@ def coder_node(state: AgentState) -> Dict[str, Any]:
     updated_messages.append(coder_message)
     
     # Add agent name to traces
-    traces_with_agent = []
-    for trace in result.get("traces", []):
-        trace["agent"] = "coder"
-        traces_with_agent.append(trace)
+    traces_with_agent = [{**trace, "agent": "coder"} for trace in result.get("traces", [])]
     
     return sanitize_state({
         "coder_results": result,
@@ -224,10 +223,7 @@ def reporter_node(state: AgentState) -> Dict[str, Any]:
     updated_messages = list(state.get("messages", []))
     updated_messages.append(reporter_message)
     
-    traces_with_agent = []
-    for trace in result.get("traces", []):
-        trace["agent"] = "reporter"
-        traces_with_agent.append(trace)
+    traces_with_agent = [{**trace, "agent": "reporter"} for trace in result.get("traces", [])]
     
     return sanitize_state({
         "reporter_results": result,
