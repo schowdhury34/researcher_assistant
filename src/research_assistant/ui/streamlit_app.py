@@ -17,6 +17,7 @@ from research_assistant.llm import (
     PROVIDER_MODELS,
     available_providers,
     create_llm,
+    get_secret,
 )
 from langchain_core.messages import HumanMessage
 
@@ -283,10 +284,11 @@ def main():
             index=0,
         )
 
-        if os.getenv("TAVILY_API_KEY"):
+        if get_secret("TAVILY_API_KEY"):
             st.caption("🔍 Web Search: Tavily API")
         else:
             st.caption("🔍 Web Search: DuckDuckGo (free fallback)")
+        st.caption("🛡️ Python REPL: Sandboxed")
 
         st.markdown("---")
 
@@ -386,13 +388,33 @@ def main():
             logs_display.info("💡 Execution logs will appear here as agents process your query.")
 
 
+def _check_optional_passcode() -> None:
+    """If APP_PASSWORD is set in env/secrets, require users to enter it before accessing the app."""
+    expected = get_secret("APP_PASSWORD")
+    if not expected:
+        return
+    if st.session_state.get("_authenticated"):
+        return
+    st.markdown('<div class="main-header">Cognivia</div>', unsafe_allow_html=True)
+    pwd = st.text_input("Enter access passcode", type="password")
+    if st.button("Unlock"):
+        if pwd == expected:
+            st.session_state["_authenticated"] = True
+            st.rerun()
+        else:
+            st.error("Incorrect passcode.")
+    st.stop()
+
+
 if __name__ == "__main__":
+    _check_optional_passcode()
+
     if not available_providers():
         st.error(
             "❌ Missing LLM API key. Set at least one of: "
             "OPENAI_API_KEY, GEMINI_API_KEY, or GROQ_API_KEY."
         )
-        st.info("Please configure your `.env` file. See `.env.example` for reference.")
+        st.info("Configure keys in `.env` (local) or Streamlit Cloud Secrets.")
         st.stop()
 
     main()

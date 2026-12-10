@@ -1,6 +1,7 @@
-"""LLM factory supporting OpenAI, Google Gemini, and Groq via OpenAI-compatible APIs."""
+"""LLM factory & secret loader supporting OpenAI, Google Gemini, Groq, and Streamlit secrets."""
 
 import os
+import sys
 from typing import Dict, List, Optional
 from langchain_openai import ChatOpenAI
 
@@ -24,12 +25,30 @@ PROVIDER_BASE_URLS: Dict[str, Optional[str]] = {
 }
 
 
+def get_secret(key: str, default: str = "") -> str:
+    """Read a secret from environment variables first, falling back to Streamlit st.secrets."""
+    val = os.getenv(key, "").strip()
+    if val:
+        return val
+    if "streamlit" in sys.modules:
+        try:
+            import streamlit as st
+
+            if key in st.secrets:
+                secret_val = str(st.secrets[key]).strip()
+                if secret_val:
+                    return secret_val
+        except Exception:
+            pass
+    return default
+
+
 def available_providers() -> List[str]:
-    """Return list of configured LLM providers based on environment variables."""
+    """Return list of configured LLM providers based on env vars / Streamlit secrets."""
     return [
         provider
         for provider, env_var in PROVIDER_ENV_KEYS.items()
-        if os.getenv(env_var)
+        if get_secret(env_var)
     ]
 
 
@@ -38,7 +57,7 @@ def create_llm(
     model: Optional[str] = None,
     temperature: float = 0.0,
 ) -> ChatOpenAI:
-    """Create a ChatOpenAI-compatible LLM for OpenAI, Gemini, or Groq."""
+    """Create a ChatOpenAI-compatible LLM for Gemini, Groq, or OpenAI."""
     if provider is None:
         configured = available_providers()
         provider = configured[0] if configured else "openai"
@@ -48,7 +67,7 @@ def create_llm(
         raise ValueError(f"Unsupported provider '{provider}'. Choose from: {list(PROVIDER_MODELS.keys())}")
 
     selected_model = model or PROVIDER_MODELS[provider][0]
-    api_key = os.getenv(PROVIDER_ENV_KEYS[provider])
+    api_key = get_secret(PROVIDER_ENV_KEYS[provider])
     base_url = PROVIDER_BASE_URLS[provider]
 
     kwargs = {

@@ -17,6 +17,7 @@ Cognivia is an intelligent multi-agent research assistant that leverages the ReA
 - [Code Structure](#code-structure)
 - [Installation](#installation)
 - [Usage](#usage)
+- [Cloud Deployment](#cloud-deployment-streamlit-community-cloud)
 - [Example Queries](#example-queries)
 - [Project Structure](#project-structure)
 - [Contributors](#contributors)
@@ -284,6 +285,26 @@ Each prompt is carefully engineered to:
 - **Full Trace Visibility**: Complete execution traces without truncation
 - **Chat Interface**: Clean conversation interface with user queries and assistant responses
 - **Agent Badges**: Color-coded badges for different agents (Planner, Research, Coder, Reporter)
+- **Sandboxed Python REPL**: Restricts imports to safe math/data libraries (`math`, `numpy`, `statistics`, `json`, `re`, `datetime`) with a 5-second timeout for safe public hosting
+
+## Cloud Deployment (Streamlit Community Cloud)
+
+Cognivia can be deployed for free to [Streamlit Community Cloud](https://share.streamlit.io/) so it is accessible from any internet device:
+
+1. Open [share.streamlit.io](https://share.streamlit.io/) → **Create app** → **Deploy a public app from GitHub**.
+2. Select:
+   - **Repository:** `schowdhury34/researcher_assistant`
+   - **Branch:** `dev`
+   - **Main file path:** `src/research_assistant/ui/streamlit_app.py`
+3. Open **Advanced settings → Secrets** and add at least one LLM key (and optionally `TAVILY_API_KEY` or `APP_PASSWORD`):
+   ```toml
+   GROQ_API_KEY = "your_groq_key"
+   GEMINI_API_KEY = "your_gemini_key"
+   # Optional:
+   # TAVILY_API_KEY = "your_tavily_key"
+   # APP_PASSWORD = "your_optional_passcode"
+   ```
+4. Click **Deploy** — Streamlit Cloud automatically installs from `requirements.txt` and uses DuckDuckGo for free web search if `TAVILY_API_KEY` is omitted.
 
 ## Example Queries
 
@@ -331,6 +352,7 @@ Cognivia can handle a wide variety of research queries. Here are some examples:
 ```text
 researcher_assistant/
 ├── README.md
+├── requirements.txt
 ├── pyproject.toml
 ├── .env.example
 ├── .gitignore
