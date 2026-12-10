@@ -28,7 +28,7 @@ class TestLLMFactory:
             llm = create_llm()
             assert llm is not None
             kwargs = mock_chat.call_args[1]
-            assert kwargs["model"] == "gemini-2.5-flash"
+            assert kwargs["model"] == "gemini-3.5-flash"
             assert kwargs["api_key"] == "test-gemini"
             assert "generativelanguage.googleapis.com" in kwargs["base_url"]
 

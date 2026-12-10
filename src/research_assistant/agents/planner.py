@@ -80,6 +80,14 @@ class PlannerAgent(BaseReActAgent):
         Returns:
             RoutingDecision with next_agent, reasoning, and task_description
         """
+        if reporter_results is not None:
+            return RoutingDecision(
+                next_agent="finish",
+                reasoning="Reporter has already completed; finishing workflow.",
+                task_description=None,
+                is_complete=True,
+            )
+
         if not user_question or not isinstance(user_question, str) or not user_question.strip():
             return RoutingDecision(
                 next_agent="researcher",

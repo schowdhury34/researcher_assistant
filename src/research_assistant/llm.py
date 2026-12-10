@@ -6,21 +6,21 @@ from langchain_openai import ChatOpenAI
 
 
 PROVIDER_MODELS: Dict[str, List[str]] = {
+    "gemini": ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
+    "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
     "openai": ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"],
-    "gemini": ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
-    "groq": ["llama-3.3-70b-versatile", "openai/gpt-oss-120b"],
 }
 
 PROVIDER_ENV_KEYS: Dict[str, str] = {
-    "openai": "OPENAI_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
+    "openai": "OPENAI_API_KEY",
 }
 
 PROVIDER_BASE_URLS: Dict[str, Optional[str]] = {
-    "openai": None,
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
     "groq": "https://api.groq.com/openai/v1",
+    "openai": None,
 }
 
 
@@ -54,6 +54,8 @@ def create_llm(
     kwargs = {
         "model": selected_model,
         "temperature": temperature,
+        "timeout": 30,
+        "max_retries": 1,
     }
     if api_key:
         kwargs["api_key"] = api_key

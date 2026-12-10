@@ -72,9 +72,8 @@ class BaseReActAgent:
             tool_list = "\n".join([f"- {tool.name}: {tool.description}" for tool in self.tools])
             tool_descriptions = f"\n\nAvailable tools:\n{tool_list}\n\nWhen you need to use a tool, respond with:\nThought: [your reasoning]\nAction: [tool_name]\nAction Input: [input to tool]\n"
         
-        initial_prompt = f"""{formatted_system_prompt}{tool_descriptions}
-
-Task: {task}
+        system_content = f"{formatted_system_prompt}{tool_descriptions}"
+        user_content = f"""Task: {task}
 Context: {context}
 
 Follow this format:
@@ -83,8 +82,11 @@ Action: [tool_name or 'finish']
 Action Input: [input if using tool]
 
 After each action, you'll receive an Observation. Continue until you have the answer, then use Action: finish."""
-        
-        messages = [SystemMessage(content=initial_prompt)]
+
+        messages = [
+            SystemMessage(content=system_content),
+            HumanMessage(content=user_content),
+        ]
         all_traces = []
         
         for iteration in range(self.max_iterations):
