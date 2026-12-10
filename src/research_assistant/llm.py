@@ -1,28 +1,95 @@
-"""LLM factory & secret loader supporting OpenAI, Google Gemini, Groq, and Streamlit secrets."""
+"""LLM factory & secret loader supporting Groq, Google Gemini, OpenAI, Streamlit secrets, and auto-fallback."""
 
 import os
 import sys
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from langchain_openai import ChatOpenAI
 
 
 PROVIDER_MODELS: Dict[str, List[str]] = {
-    "gemini": ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
     "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    "gemini": ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
     "openai": ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"],
 }
 
 PROVIDER_ENV_KEYS: Dict[str, str] = {
-    "gemini": "GEMINI_API_KEY",
     "groq": "GROQ_API_KEY",
+    "gemini": "GEMINI_API_KEY",
     "openai": "OPENAI_API_KEY",
 }
 
 PROVIDER_BASE_URLS: Dict[str, Optional[str]] = {
-    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
     "groq": "https://api.groq.com/openai/v1",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
     "openai": None,
 }
+
+
+def _is_retryable_provider_error(exc: Exception) -> bool:
+    """Return True if the error indicates rate limits, quota exhaustion, timeout, or transient 5xx."""
+    name = type(exc).__name__.lower()
+    msg = str(exc).lower()
+    return any(
+        token in name or token in msg
+        for token in (
+            "ratelimit",
+            "429",
+            "resource_exhausted",
+            "quota",
+            "timeout",
+            "503",
+            "502",
+            "500",
+            "overloaded",
+            "service unavailable",
+        )
+    )
+
+
+class _StructuredFallbackRunner:
+    """Runs with_structured_output() across ordered fallback LLMs on rate-limit/transient errors."""
+
+    def __init__(self, runners: List[Any]):
+        self._runners = runners
+
+    def invoke(self, *args, **kwargs):
+        last_exc: Optional[Exception] = None
+        for idx, runner in enumerate(self._runners):
+            try:
+                return runner.invoke(*args, **kwargs)
+            except Exception as exc:
+                last_exc = exc
+                if idx < len(self._runners) - 1 and _is_retryable_provider_error(exc):
+                    continue
+                raise
+        raise last_exc  # pragma: no cover
+
+
+class FallbackLLM:
+    """Thin wrapper around ordered ChatOpenAI instances that fails over automatically on 429/5xx."""
+
+    def __init__(self, llms: List[ChatOpenAI]):
+        if not llms:
+            raise ValueError("FallbackLLM requires at least one LLM instance.")
+        self._llms = llms
+        self.model = getattr(llms[0], "model_name", getattr(llms[0], "model", ""))
+        self.temperature = getattr(llms[0], "temperature", 0.0)
+
+    def invoke(self, *args, **kwargs):
+        last_exc: Optional[Exception] = None
+        for idx, llm in enumerate(self._llms):
+            try:
+                return llm.invoke(*args, **kwargs)
+            except Exception as exc:
+                last_exc = exc
+                if idx < len(self._llms) - 1 and _is_retryable_provider_error(exc):
+                    continue
+                raise
+        raise last_exc  # pragma: no cover
+
+    def with_structured_output(self, schema: Any, **kwargs):
+        runners = [llm.with_structured_output(schema, **kwargs) for llm in self._llms]
+        return _StructuredFallbackRunner(runners)
 
 
 def get_secret(key: str, default: str = "") -> str:
@@ -52,25 +119,12 @@ def available_providers() -> List[str]:
     ]
 
 
-def create_llm(
-    provider: Optional[str] = None,
-    model: Optional[str] = None,
-    temperature: float = 0.0,
-) -> ChatOpenAI:
-    """Create a ChatOpenAI-compatible LLM for Gemini, Groq, or OpenAI."""
-    if provider is None:
-        configured = available_providers()
-        provider = configured[0] if configured else "openai"
-
-    provider = provider.lower()
-    if provider not in PROVIDER_MODELS:
-        raise ValueError(f"Unsupported provider '{provider}'. Choose from: {list(PROVIDER_MODELS.keys())}")
-
+def _build_single_llm(provider: str, model: Optional[str], temperature: float) -> ChatOpenAI:
     selected_model = model or PROVIDER_MODELS[provider][0]
     api_key = get_secret(PROVIDER_ENV_KEYS[provider])
     base_url = PROVIDER_BASE_URLS[provider]
 
-    kwargs = {
+    kwargs: Dict[str, Any] = {
         "model": selected_model,
         "temperature": temperature,
         "timeout": 30,
@@ -82,3 +136,40 @@ def create_llm(
         kwargs["base_url"] = base_url
 
     return ChatOpenAI(**kwargs)
+
+
+def create_llm(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    temperature: float = 0.0,
+    enable_fallback: bool = True,
+) -> Any:
+    """Create a ChatOpenAI-compatible LLM (with automatic cross-provider fallback on 429/5xx)."""
+    configured = available_providers()
+    if provider is None:
+        provider = configured[0] if configured else "openai"
+
+    provider = provider.lower()
+    if provider not in PROVIDER_MODELS:
+        raise ValueError(f"Unsupported provider '{provider}'. Choose from: {list(PROVIDER_MODELS.keys())}")
+
+    primary = _build_single_llm(provider, model, temperature)
+    if not enable_fallback:
+        return primary
+
+    fallbacks: List[ChatOpenAI] = [primary]
+    # Add secondary model on the same provider if Gemini (e.g. gemini-4-hydrogen)
+    if provider == "gemini":
+        for alt_model in PROVIDER_MODELS["gemini"]:
+            if alt_model != (model or PROVIDER_MODELS["gemini"][0]):
+                fallbacks.append(_build_single_llm("gemini", alt_model, temperature))
+                break
+
+    # Add other configured providers as automatic fallbacks
+    for other_provider in configured:
+        if other_provider != provider:
+            fallbacks.append(_build_single_llm(other_provider, None, temperature))
+
+    if len(fallbacks) == 1:
+        return primary
+    return FallbackLLM(fallbacks)

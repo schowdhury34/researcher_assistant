@@ -250,12 +250,19 @@ def run_workflow_streaming(
             return final_state
             
         except Exception as e:
-            import traceback
-            error_msg = f"❌ **Error during execution:**\n\n{str(e)}\n\n**Traceback:**\n```\n{traceback.format_exc()}\n```"
+            err_text = str(e)
+            if "429" in err_text or "RESOURCE_EXHAUSTED" in err_text or "quota" in err_text.lower():
+                friendly = (
+                    "⚠️ **Provider rate limit / daily quota reached.**\n\n"
+                    "Try switching **LLM Provider** in the left sidebar (e.g. **groq** → `openai/gpt-oss-120b`), "
+                    "or wait a moment and retry."
+                )
+            else:
+                friendly = f"❌ **Error during execution:** {err_text}"
             ai_placeholder.empty()
             with chat_container:
                 with st.chat_message("assistant"):
-                    st.error(error_msg)
+                    st.error(friendly)
             return None
             
     except Exception as e:
