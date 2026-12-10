@@ -7,7 +7,7 @@ from langchain_openai import ChatOpenAI
 
 
 PROVIDER_MODELS: Dict[str, List[str]] = {
-    "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
+    "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
     "gemini": ["gemini-3.5-flash", "gemini-4-hydrogen", "gemini-3.5-flash-lite"],
     "openai": ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"],
 }
@@ -26,7 +26,7 @@ PROVIDER_BASE_URLS: Dict[str, Optional[str]] = {
 
 
 def _is_retryable_provider_error(exc: Exception) -> bool:
-    """Return True if the error indicates rate limits, quota exhaustion, timeout, or transient 5xx."""
+    """Return True if the error indicates rate limits, quota exhaustion, tool_use_failed, timeout, or transient 5xx."""
     name = type(exc).__name__.lower()
     msg = str(exc).lower()
     return any(
@@ -36,6 +36,8 @@ def _is_retryable_provider_error(exc: Exception) -> bool:
             "429",
             "resource_exhausted",
             "quota",
+            "tool_use_failed",
+            "tool choice is none",
             "timeout",
             "503",
             "502",
@@ -130,6 +132,9 @@ def _build_single_llm(provider: str, model: Optional[str], temperature: float) -
         "timeout": 30,
         "max_retries": 1,
     }
+    if provider == "groq":
+        # Stay within Groq free-tier output-tokens-per-minute limits
+        kwargs["max_tokens"] = 700 if "qwen" in selected_model else 1200
     if api_key:
         kwargs["api_key"] = api_key
     if base_url:
@@ -144,7 +149,7 @@ def create_llm(
     temperature: float = 0.0,
     enable_fallback: bool = True,
 ) -> Any:
-    """Create a ChatOpenAI-compatible LLM (with automatic cross-provider fallback on 429/5xx)."""
+    """Create a ChatOpenAI-compatible LLM (with automatic cross-provider fallback on 429/5xx/tool_use_failed)."""
     configured = available_providers()
     if provider is None:
         provider = configured[0] if configured else "openai"
@@ -153,17 +158,17 @@ def create_llm(
     if provider not in PROVIDER_MODELS:
         raise ValueError(f"Unsupported provider '{provider}'. Choose from: {list(PROVIDER_MODELS.keys())}")
 
-    primary = _build_single_llm(provider, model, temperature)
+    chosen_model = model or PROVIDER_MODELS[provider][0]
+    primary = _build_single_llm(provider, chosen_model, temperature)
     if not enable_fallback:
         return primary
 
     fallbacks: List[ChatOpenAI] = [primary]
-    # Add secondary model on the same provider if Gemini (e.g. gemini-4-hydrogen)
-    if provider == "gemini":
-        for alt_model in PROVIDER_MODELS["gemini"]:
-            if alt_model != (model or PROVIDER_MODELS["gemini"][0]):
-                fallbacks.append(_build_single_llm("gemini", alt_model, temperature))
-                break
+    # Add secondary model on the same provider (e.g. qwen3.8-27b for Groq, gemini-4-hydrogen for Gemini)
+    for alt_model in PROVIDER_MODELS[provider]:
+        if alt_model != chosen_model:
+            fallbacks.append(_build_single_llm(provider, alt_model, temperature))
+            break
 
     # Add other configured providers as automatic fallbacks
     for other_provider in configured:

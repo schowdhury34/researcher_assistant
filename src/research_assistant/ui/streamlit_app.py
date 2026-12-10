@@ -313,25 +313,36 @@ def main():
         st.session_state.last_state = {}
     
     col1, col2 = st.columns([2, 1], gap="medium")
-    
+
+    with col2:
+        st.markdown("### 📊 Execution Logs")
+        logs_placeholder = st.empty()
+        with logs_placeholder.container(height=700):
+            if st.session_state.traces or st.session_state.get("last_state"):
+                last_state = st.session_state.get("last_state", {})
+                display_logs(st.container(), st.session_state.traces, last_state)
+            else:
+                st.info("💡 Execution logs will appear here as agents process your query.")
+
     with col1:
         st.markdown("### 💬 Conversation")
         chat_container = st.container()
-        
-        for message in st.session_state.messages:
-            with st.chat_message(message["role"]):
-                st.markdown(message["content"])
-        
+
+        with chat_container:
+            for message in st.session_state.messages:
+                with st.chat_message(message["role"]):
+                    st.markdown(message["content"])
+
         user_input = st.chat_input("Enter your research query or task...")
-        
+
         if user_input:
-            with st.chat_message("user"):
-                st.markdown(user_input)
-            
-            # Create logs container in the right column
-            with col2:
-                logs_container = st.container(height=700)
-            
+            with chat_container:
+                with st.chat_message("user"):
+                    st.markdown(user_input)
+
+            logs_placeholder.empty()
+            logs_container = logs_placeholder.container(height=700)
+
             result = run_workflow_streaming(
                 user_input,
                 chat_container,
@@ -339,12 +350,12 @@ def main():
                 provider=provider,
                 model=model,
             )
-            
+
             if result:
                 reporter_results = result.get("reporter_results")
                 research_results = result.get("research_results")
                 coder_results = result.get("coder_results")
-                
+
                 if reporter_results:
                     response_content = reporter_results.get("result", "")
                 else:
@@ -357,7 +368,7 @@ def main():
                         code_content = coder_results.get("result", "")
                         if code_content:
                             response_content += f"**Code Execution:**\n\n{code_content}\n\n"
-                    
+
                     if response_content == "✅ **Task Complete!**\n\n":
                         messages = result.get("messages", [])
                         if messages:
@@ -372,10 +383,10 @@ def main():
                                         elif "Coder Agent Results" in content:
                                             response_content = content.split("Coder Agent Results:\n", 1)[-1]
                                         break
-                        
+
                     if not response_content or response_content == "✅ **Task Complete!**\n\n":
                         response_content = "Task completed. No results available."
-                
+
                 st.session_state.messages.append({"role": "user", "content": user_input})
                 st.session_state.messages.append({
                     "role": "assistant",
@@ -384,15 +395,6 @@ def main():
                 st.session_state.traces = result.get("traces", [])
                 st.session_state.last_state = result
                 st.rerun()
-    
-    with col2:
-        st.markdown("### 📊 Execution Logs")
-        logs_display = st.container(height=700)
-        if st.session_state.traces or st.session_state.get("last_state"):
-            last_state = st.session_state.get("last_state", {})
-            display_logs(logs_display, st.session_state.traces, last_state)
-        else:
-            logs_display.info("💡 Execution logs will appear here as agents process your query.")
 
 
 def _check_optional_passcode() -> None:

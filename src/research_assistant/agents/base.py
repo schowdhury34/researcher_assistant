@@ -98,10 +98,18 @@ After each action, you'll receive an Observation. Continue until you have the an
                 thought, action, action_input = self._parse_response(response_text)
             except Exception as e:
                 recovered = self._recover_native_tool_call(e)
-                if recovered is None:
+                if recovered is not None:
+                    thought, action, action_input = recovered
+                    response_text = f"Thought: {thought}\nAction: {action}\nAction Input: {action_input}"
+                elif self._is_tool_choice_error(e) and len(self.tools) == 1 and iteration == 0:
+                    # Provider tried a native tool call without failed_generation payload; run the agent's tool directly.
+                    only_tool = self.tools[0]
+                    thought = f"Using {only_tool.name} directly for the task."
+                    action = only_tool.name
+                    action_input = task
+                    response_text = f"Thought: {thought}\nAction: {action}\nAction Input: {action_input}"
+                else:
                     raise
-                thought, action, action_input = recovered
-                response_text = f"Thought: {thought}\nAction: {action}\nAction Input: {action_input}"
             
             trace = {
                 "iteration": iteration + 1,
@@ -150,6 +158,12 @@ After each action, you'll receive an Observation. Continue until you have the an
         }
     
     @staticmethod
+    def _is_tool_choice_error(error: Exception) -> bool:
+        """Detect Groq/Harmony 400 tool_use_failed / tool choice is none errors."""
+        err_str = str(error).lower()
+        return "tool_use_failed" in err_str or "tool choice is none" in err_str
+
+    @staticmethod
     def _recover_native_tool_call(error: Exception) -> Optional[tuple[str, str, str]]:
         """Recover (thought, action, action_input) if a provider returns tool_use_failed with failed_generation."""
         body = getattr(error, "body", None)
@@ -160,17 +174,23 @@ After each action, you'll receive an Observation. Continue until you have the an
                 failed_gen = err_obj.get("failed_generation")
         if not failed_gen:
             err_str = str(error)
-            if "tool_use_failed" not in err_str:
+            if "tool_use_failed" not in err_str and "tool choice is none" not in err_str.lower():
                 return None
-            match = re.search(r"'failed_generation':\s*'(\{.*?\})'", err_str)
-            if match:
-                failed_gen = match.group(1)
+            # Extract balanced JSON payload after 'failed_generation': '...'
+            fg_match = re.search(r"['\"]failed_generation['\"]\s*:\s*['\"](\{.*\})['\"]", err_str)
+            if fg_match:
+                failed_gen = fg_match.group(1)
         if not failed_gen:
             return None
         try:
             payload = json.loads(failed_gen) if isinstance(failed_gen, str) else failed_gen
             name = str(payload.get("name", "")).strip()
             args = payload.get("arguments", "")
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except Exception:
+                    pass
             if isinstance(args, dict):
                 if len(args) == 1:
                     arg_val = str(next(iter(args.values())))
