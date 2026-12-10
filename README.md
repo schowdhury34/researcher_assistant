@@ -1,9 +1,12 @@
 # Cognivia
 
+[![Live App](https://img.shields.io/badge/Live%20App-Cognivia-1F4E79?style=flat-square&logo=streamlit&logoColor=white)](https://researcherassistant.streamlit.app/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](#installation)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-1C3C3C?style=flat-square&logo=langchain&logoColor=white)](#architecture)
 [![Framework](https://img.shields.io/badge/Framework-ReAct%20Multi--Agent-1F4E79?style=flat-square)](#about-cognivia)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)](#usage)
+
+**Live App:** [researcherassistant.streamlit.app](https://researcherassistant.streamlit.app/)
 
 **Your Personal Research Assistant**
 
