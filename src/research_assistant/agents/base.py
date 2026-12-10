@@ -2,6 +2,8 @@
 
 from typing import Dict, Any, List, Optional
 from datetime import datetime
+import json
+import re
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
@@ -76,7 +78,7 @@ class BaseReActAgent:
         user_content = f"""Task: {task}
 Context: {context}
 
-Follow this format:
+Follow this format in plain text only (do NOT use native JSON tool/function calling):
 Thought: [think about what to do]
 Action: [tool_name or 'finish']
 Action Input: [input if using tool]
@@ -90,10 +92,16 @@ After each action, you'll receive an Observation. Continue until you have the an
         all_traces = []
         
         for iteration in range(self.max_iterations):
-            response = self.llm.invoke(messages)
-            response_text = response.content
-            
-            thought, action, action_input = self._parse_response(response_text)
+            try:
+                response = self.llm.invoke(messages)
+                response_text = response.content
+                thought, action, action_input = self._parse_response(response_text)
+            except Exception as e:
+                recovered = self._recover_native_tool_call(e)
+                if recovered is None:
+                    raise
+                thought, action, action_input = recovered
+                response_text = f"Thought: {thought}\nAction: {action}\nAction Input: {action_input}"
             
             trace = {
                 "iteration": iteration + 1,
@@ -124,6 +132,16 @@ After each action, you'll receive an Observation. Continue until you have the an
             messages.append(AIMessage(content=response_text))
             if observation:
                 messages.append(HumanMessage(content=f"Observation: {observation}"))
+            else:
+                messages.append(
+                    HumanMessage(
+                        content=(
+                            "No tool output was returned. Either call an available tool with "
+                            "`Action: <tool_name>` and `Action Input: <input>`, or conclude with "
+                            "`Action: finish` and `Action Input: <final summary>`."
+                        )
+                    )
+                )
         
         return {
             "result": all_traces[-1].get("thought", "Max iterations reached"),
@@ -131,6 +149,41 @@ After each action, you'll receive an Observation. Continue until you have the an
             "final_act": "max_iterations",
         }
     
+    @staticmethod
+    def _recover_native_tool_call(error: Exception) -> Optional[tuple[str, str, str]]:
+        """Recover (thought, action, action_input) if a provider returns tool_use_failed with failed_generation."""
+        body = getattr(error, "body", None)
+        failed_gen = None
+        if isinstance(body, dict):
+            err_obj = body.get("error", body)
+            if isinstance(err_obj, dict):
+                failed_gen = err_obj.get("failed_generation")
+        if not failed_gen:
+            err_str = str(error)
+            if "tool_use_failed" not in err_str:
+                return None
+            match = re.search(r"'failed_generation':\s*'(\{.*?\})'", err_str)
+            if match:
+                failed_gen = match.group(1)
+        if not failed_gen:
+            return None
+        try:
+            payload = json.loads(failed_gen) if isinstance(failed_gen, str) else failed_gen
+            name = str(payload.get("name", "")).strip()
+            args = payload.get("arguments", "")
+            if isinstance(args, dict):
+                if len(args) == 1:
+                    arg_val = str(next(iter(args.values())))
+                else:
+                    arg_val = json.dumps(args)
+            else:
+                arg_val = str(args)
+            if name:
+                return (f"Calling {name} to gather information.", name, arg_val.strip())
+        except Exception:
+            return None
+        return None
+
     @staticmethod
     def _strip_code_fences(text: str) -> str:
         """Remove surrounding Markdown code fences (e.g. ```python ... ```)."""
@@ -152,7 +205,10 @@ After each action, you'll receive an Observation. Continue until you have the an
 
         for line in response.splitlines():
             line_stripped = line.strip()
-            line_lower = line_stripped.lower()
+            # Normalize optional Markdown bold/bullet formatting around ReAct labels
+            label_check = re.sub(r"^[\-\*\#\s`]+", "", line_stripped)
+            label_check = re.sub(r"^([A-Za-z ]+)\*{1,2}:", r"\1:", label_check)
+            line_lower = label_check.lower()
 
             # Stop before any hallucinated Observation section
             if line_lower.startswith("observation:"):
@@ -160,20 +216,22 @@ After each action, you'll receive an Observation. Continue until you have the an
 
             if line_lower.startswith("thought:"):
                 section = "thought"
-                content = line.split(":", 1)[1].strip()
+                content = label_check.split(":", 1)[1].strip().strip("*")
                 if content:
                     thought_lines.append(content)
             elif line_lower.startswith("action input:") or line_lower.startswith("act input:"):
                 section = "action_input"
-                content = line.split(":", 1)[1].strip()
+                content = label_check.split(":", 1)[1].strip()
+                if content.startswith("**") and not content.startswith("***"):
+                    content = content[2:].strip()
                 if content:
                     action_input_lines.append(content)
             elif line_lower.startswith("action:") or line_lower.startswith("act:"):
                 section = "action"
-                action_part = line.split(":", 1)[1].strip()
+                action_part = label_check.split(":", 1)[1].strip().strip("*`")
                 if " " in action_part:
                     parts = action_part.split(" ", 1)
-                    action = parts[0].strip()
+                    action = parts[0].strip().strip("*`")
                     inline_input = parts[1].strip()
                     if inline_input:
                         action_input_lines.append(inline_input)

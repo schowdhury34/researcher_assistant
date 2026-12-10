@@ -283,11 +283,10 @@ def main():
             index=0,
         )
 
-        if not os.getenv("TAVILY_API_KEY"):
-            st.warning(
-                "TAVILY_API_KEY is not set. Web research is disabled, "
-                "but Python REPL and reasoning tasks still work."
-            )
+        if os.getenv("TAVILY_API_KEY"):
+            st.caption("🔍 Web Search: Tavily API")
+        else:
+            st.caption("🔍 Web Search: DuckDuckGo (free fallback)")
 
         st.markdown("---")
 
